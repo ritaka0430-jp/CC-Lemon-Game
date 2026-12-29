@@ -1,0 +1,155 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>CCレモンゲーム</title>
+<meta name="claude:search" content="CCレモンの手遊びをコンピューターと対戦するゲーム。レモン、ファイヤー、バリア、封印の4つの技を選び、レモンをためて相手を倒す。レモン色の画面。">
+<style>
+:root{box-sizing:border-box;--bg:#ffe45c;--card:#fffbe6;--ink:#1f3d20;--sub:#56703f;color-scheme:light;padding:env(safe-area-inset-top,0) 0 env(safe-area-inset-bottom,0)}
+@media(prefers-color-scheme:dark){:root:not([data-theme=light]){--bg:#1c2a16;--card:#2a3b20;--ink:#fff3a8;--sub:#bccf94;color-scheme:dark}}
+:root[data-theme=dark]{--bg:#1c2a16;--card:#2a3b20;--ink:#fff3a8;--sub:#bccf94;color-scheme:dark}
+*{box-sizing:inherit}
+body{margin:0;background:var(--bg);color:var(--ink);font-family:"Hiragino Maru Gothic ProN","BIZ UDPGothic",Meiryo,sans-serif;text-align:center}
+main{max-width:460px;margin:auto;padding:16px}
+h1{margin:4px 0 12px;font-size:1.6rem}
+.side{background:var(--card);border-radius:20px;padding:10px}
+.lemons{min-height:2rem;font-size:1.4rem;overflow-wrap:anywhere}
+.move{font-size:2rem;font-weight:bold;min-height:2.6rem}
+#msg{font-size:1.25rem;font-weight:bold;min-height:4.5rem;display:grid;place-items:center}
+.btns{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:12px}
+button{font:inherit;font-weight:bold;font-size:1.15rem;padding:12px;border:3px solid var(--ink);border-radius:16px;background:var(--card);color:var(--ink);cursor:pointer}
+button small{display:block;font-size:.75rem;color:var(--sub)}
+button:disabled{opacity:.35;cursor:default}
+button:focus-visible{outline:4px solid #e8590c}
+p{font-size:.85rem;line-height:1.7;color:var(--sub)}
+#fx{position:fixed;inset:0;pointer-events:none;overflow:hidden;z-index:5}
+#fx i{position:absolute;left:50%;top:50%;font-style:normal;translate:-50% -50%}
+#fx .ring{width:220px;height:220px;border-radius:50%;border:6px double #a855f7;box-shadow:0 0 40px #a855f7,inset 0 0 40px #a855f7;display:grid;place-items:center;font-size:5rem;color:#a855f7;font-weight:bold}
+#intro{max-width:460px;margin:auto;padding:16px}
+#intro ul{text-align:left;background:var(--card);border-radius:20px;padding:16px 16px 16px 34px;line-height:1.8}
+#intro button{width:100%}
+input{font:inherit;width:100%;padding:12px;border-radius:16px;border:3px solid var(--ink);background:var(--card);color:var(--ink);text-align:center}
+</style>
+</head>
+<body>
+<div id="fx" aria-hidden="true"></div>
+<section id="intro">
+<h1>🍋 遊び方</h1>
+<p>コンピューターと同時に技を出します。技のボタンを押すと勝負が進みます。</p>
+<ul>
+<li>🍋 レモン：レモンを1つためる</li>
+<li>🔥 ファイヤー：レモン1つで攻撃。相手がレモンなら勝ち</li>
+<li>🛡️ バリア：ファイヤーを防ぐ（レモン不要）</li>
+<li>🔮 封印：レモン3つで、相手が出した技を使えなくする</li>
+<li>レモンを封印されたら負け</li>
+</ul>
+<button id="start">遊ぶ</button>
+</section>
+<main id="game" hidden>
+<h1>🍋 CCレモンゲーム</h1>
+<div class="side">相手<div class="lemons" id="cl"></div><div class="move" id="cm">？</div><div id="cs"></div></div>
+<div id="msg" aria-live="polite"></div>
+<div class="side">あなた<div class="move" id="pm">？</div><div class="lemons" id="pl"></div></div>
+<div class="btns" id="btns"></div>
+<button id="again" hidden style="width:100%;margin-top:10px">もう一回あそぶ</button>
+<button id="back" style="width:100%;margin-top:10px">タイトルへ</button>
+<p id="score"></p>
+<p>ファイヤーはレモン中の相手に勝ち、バリアで防がれます。<br>封印は、相手がそのとき出した技をゲーム終了まで使えなくします（勝負は続きます）。ただし、レモンを封印されたら負けです。<br>ファイヤーどうしは相打ちです。</p>
+</main>
+<script>
+const M={lemon:{n:"🍋 レモン",d:"ためる ＋1",c:0},fire:{n:"🔥 ファイヤー",d:"攻撃 −1",c:1},guard:{n:"🛡️ バリア",d:"ファイヤーを防ぐ",c:0},seal:{n:"🔮 封印",d:"魔術 −3",c:3}};
+const $=id=>document.getElementById(id);
+let me,cpu,over,busy,ms,cs,win=0,lose=0;
+for(const k in M){const b=document.createElement("button");b.dataset.k=k;b.innerHTML=M[k].n+"<small>"+M[k].d+"</small>";b.onclick=()=>play(k);$("btns").append(b)}
+function draw(){
+  const show=n=>n?(n<8?"🍋".repeat(n):"🍋×"+n):"レモン 0";
+  $("pl").textContent=show(me);$("cl").textContent=show(cpu);
+  document.querySelectorAll("#btns button").forEach(b=>b.disabled=over||busy||me<M[b.dataset.k].c||ms.has(b.dataset.k));
+  document.querySelectorAll("#btns button").forEach(b=>b.querySelector("small").textContent=ms.has(b.dataset.k)?"🔒 封印された":M[b.dataset.k].d);
+  $("cs").textContent=cs.size?"🔒 "+[...cs].map(k=>M[k].n).join("、"):"";
+  $("score").textContent=`${win}勝 ${lose}敗`;
+  $("again").hidden=!over;
+}
+function cpuMove(){
+  const w={lemon:cpu<3?4:2};
+  if(cpu>=1)w.fire=me===0?5:3;
+  if(me>=1)w.guard=3;
+  if(cpu>=3)w.seal=6;
+  for(const k of cs)delete w[k];
+  if(!Object.keys(w).length)w.guard=1;
+  let r=Math.random()*Object.values(w).reduce((a,b)=>a+b);
+  for(const k in w)if((r-=w[k])<0)return k;
+  return "lemon";
+}
+const beats=(a,b)=>a==="fire"&&b==="lemon";
+const canMove=(n,s)=>Object.keys(M).some(k=>!s.has(k)&&n>=M[k].c);
+const canWin=(n,s)=>!s.has("fire")&&(n>=1||!s.has("lemon"));
+function play(k){
+  if(over||busy)return;
+  run(k,cpuMove());
+}
+function run(k,c){
+  busy=true;draw();
+  $("pm").textContent=$("cm").textContent="？";
+  $("msg").textContent="CC…";
+  if(!calm)$("msg").animate([{transform:"scale(.5)"},{transform:"scale(1.8)"}],{duration:600});
+  const id=gen;
+  setTimeout(()=>{
+    if(id!==gen)return;
+    for(const [who,m] of [["me",k],["cpu",c]]){
+      const d=m==="lemon"?1:-M[m].c;
+      who==="me"?me+=d:cpu+=d;
+    }
+    $("pm").textContent=M[k].n;$("cm").textContent=M[c].n;
+    let t="レモン！ 次の技は？";
+    if(beats(k,c)){over=true;win++;t="🎉 あなたの勝ち！"}
+    else if(beats(c,k)){over=true;lose++;t="💥 あなたの負け…"}
+    else if(k==="seal"||c==="seal"){
+      const got=[];
+      if(k==="seal"){cs.add(c);got.push("相手の"+M[c].n)}
+      if(c==="seal"){ms.add(k);got.push("あなたの"+M[k].n)}
+      t="🔮 "+got.join("と")+"を封印！";
+    }
+    else if(k===c&&k==="fire")t="相打ち！ もう一度";
+    else if(k==="guard"&&c==="fire")t="バリアで防いだ！";
+    else if(c==="guard"&&k==="fire")t="相手に防がれた！";
+    if(!over){
+      if(ms.has("lemon")){over=true;lose++;t="💥 レモンを封印された… 負け"}
+      else if(cs.has("lemon")){over=true;win++;t="🎉 相手のレモンを封印！ 勝ち"}
+      else if(!canWin(me,ms)&&!canWin(cpu,cs)){over=true;t="引き分け！ もう攻撃できません"}
+      else if(!canMove(me,ms)){over=true;lose++;t="💥 出せる技がない… 負け"}
+      else if(!canMove(cpu,cs)){over=true;win++;t="🎉 相手は出せる技がない！ 勝ち"}
+    }
+    $("msg").textContent=t;busy=false;draw();anim(k,c);
+  },600);
+}
+const calm=matchMedia("(prefers-reduced-motion: reduce)").matches;
+function fx(text,frames,ms=800,cls="",delay=0){
+  const e=document.createElement("i");e.textContent=text;e.className=cls;$("fx").append(e);
+  e.animate(frames,{duration:ms,delay,easing:"cubic-bezier(.2,.8,.3,1)",fill:"both"}).onfinish=()=>e.remove();
+}
+function anim(k,c){
+  if(calm)return;
+  for(const id of ["pm","cm"])$(id).animate([{transform:"scale(2.2) rotate(-8deg)",opacity:0},{transform:"scale(1)",opacity:1}],{duration:350,easing:"cubic-bezier(.2,1.6,.4,1)"});
+  for(const [m,dir] of [[k,1],[c,-1]]){
+    const y=v=>`0 ${v*dir}px`;
+    if(m==="fire"){
+      for(let j=0;j<7;j++)fx("🔥",[{transform:`translate(${(j-3)*12}px,${170*dir}px) scale(.5)`,opacity:1,fontSize:"2.5rem"},{transform:`translate(${(j-3)*30}px,${-190*dir}px) scale(2)`,opacity:0,fontSize:"2.5rem"}],650,"",j*50);
+      document.querySelector("main").animate([0,-12,11,-8,6,0].map(x=>({transform:`translateX(${x}px)`})),{duration:450,delay:250});
+    }
+    if(m==="lemon")for(let j=0;j<6;j++)fx("🍋",[{transform:`translate(${(j-2.5)*45}px,${150*dir}px) scale(.3)`,opacity:1},{transform:`translate(${(j-2.5)*60}px,${60*dir}px) rotate(360deg) scale(1.8)`,opacity:0}],800,"",j*40);
+    if(m==="guard")fx("🛡️",[{translate:y(120),scale:.2,opacity:0,fontSize:"6rem"},{translate:y(90),scale:1.3,opacity:1,fontSize:"6rem",offset:.3},{translate:y(90),scale:1.6,opacity:0,fontSize:"6rem"}],800);
+    if(m==="seal")fx("封",[{transform:"scale(3) rotate(-270deg)",opacity:0},{transform:"scale(1) rotate(0)",opacity:1,offset:.5},{transform:"scale(1.1)",opacity:1,offset:.8},{transform:"scale(.2) rotate(90deg)",opacity:0}],1200,"ring");
+  }
+  if(over)$("msg").animate([{transform:"scale(.2)"},{transform:"scale(1.6)",offset:.6},{transform:"scale(1.2)"}],{duration:700,delay:500,fill:"backwards"});
+}
+function reset(){gen++;me=cpu=0;ms=new Set();cs=new Set();over=busy=false;$("pm").textContent=$("cm").textContent="？";$("msg").textContent="まずはレモンをためよう";draw()}
+let gen=0;
+function show(){$("intro").hidden=true;$("game").hidden=false;reset();scrollTo(0,0)}
+$("start").onclick=show;
+$("back").onclick=()=>{gen++;$("game").hidden=true;$("intro").hidden=false};
+$("again").onclick=reset;
+</script>
+</body>
+</html>
